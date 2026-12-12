@@ -114,12 +114,19 @@
   register: storage_mount
   changed_when: "'mounted' in storage_mount.stdout"
 
+# libvirt-images is the same directory as /var/lib/libvirt/images once
+# bound, so both carry libvirt's own mode.
 - name: Directories on /srv
   ansible.builtin.file:
-    path: "/srv/{{ item }}"
+    path: "/srv/{{ item.name }}"
     state: directory
-    mode: "0755"
-  loop: [docker, libvirt-images, runner]
+    mode: "{{ item.mode }}"
+  loop:
+    - {name: docker, mode: "0710"}
+    - {name: libvirt-images, mode: "0711"}
+    - {name: runner, mode: "0755"}
+  loop_control:
+    label: "{{ item.name }}"
 
 # libvirt keeps its images under /var/lib/libvirt/images: that
 # directory is a bind of /srv's, made before libvirt is installed.
