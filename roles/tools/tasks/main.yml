@@ -1,0 +1,40 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+- name: Containerlab package
+  ansible.builtin.get_url:
+    url: "{{ tools_clab_url }}/v{{ tools_containerlab_version }}/containerlab_{{ tools_containerlab_version }}_linux_amd64.deb"
+    dest: "/var/cache/containerlab_{{ tools_containerlab_version }}.deb"
+    checksum: "sha256:{{ tools_containerlab_sha256 }}"
+    mode: "0644"
+
+- name: Containerlab
+  ansible.builtin.apt:
+    deb: "/var/cache/containerlab_{{ tools_containerlab_version }}.deb"
+
+# The k3s suites install osvbng's charts with the host's helm.
+- name: Helm archive
+  ansible.builtin.get_url:
+    url: "https://get.helm.sh/helm-v{{ tools_helm_version }}-linux-amd64.tar.gz"
+    dest: "/var/cache/helm-v{{ tools_helm_version }}.tar.gz"
+    checksum: "sha256:{{ tools_helm_sha256 }}"
+    mode: "0644"
+
+# Unpacked again whenever the archive is a new version.
+- name: Helm
+  ansible.builtin.unarchive:
+    src: "/var/cache/helm-v{{ tools_helm_version }}.tar.gz"
+    dest: /usr/local/bin
+    remote_src: true
+    include: [linux-amd64/helm]
+    extra_opts: [--strip-components=1]
+    creates: "/usr/local/share/helm-v{{ tools_helm_version }}"
+
+- name: Helm version marker
+  ansible.builtin.file:
+    path: "/usr/local/share/helm-v{{ tools_helm_version }}"
+    state: touch
+    mode: "0644"
+    modification_time: preserve
+    access_time: preserve

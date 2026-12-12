@@ -1,0 +1,8 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Docker's builds for Debian 13 start at 28.1. 28.5.2 is the last
+# before 29, which raised the oldest API version a client may speak;
+# the suites were written against 27.5.1.
+docker_version: "5:28.5.2-1~debian.13~trixie"

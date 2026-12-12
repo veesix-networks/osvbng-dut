@@ -1,0 +1,79 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+- name: Debian 13 only
+  ansible.builtin.assert:
+    that: ansible_distribution == "Debian" and ansible_distribution_major_version == "13"
+    fail_msg: "Debian 13 only, found {{ ansible_distribution }} {{ ansible_distribution_version }}"
+
+# The inventory's name is the node's name, so what a neighbour reports
+# by LLDP can be checked against the inventory's links.
+- name: Hostname
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Hostname resolves
+  ansible.builtin.lineinfile:
+    path: /etc/hosts
+    regexp: '^127\.0\.1\.1\s'
+    line: "127.0.1.1 {{ inventory_hostname }}"
+
+- name: Base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - curl
+      - git
+      - make
+      - jq
+      - python3-venv
+      - tcpdump
+      - lldpd
+      - ethtool
+      - pciutils
+      - numactl
+      - gh
+    update_cache: true
+    cache_valid_time: 3600
+
+# What the lab suites assume of a host (they were written on the dev
+# box): hugepages for VPP, and room for containerlab's many netns and
+# inotify watchers.
+- name: Kernel settings
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/60-osvbng-dut.conf
+    mode: "0644"
+    content: |
+      vm.nr_hugepages = {{ hugepages_2m }}
+      vm.max_map_count = 1048576
+      fs.inotify.max_user_instances = 8192
+      fs.inotify.max_user_watches = 1048576
+  notify: Apply sysctl
+
+# mlx5_ib and ib_uverbs: DPDK's mlx5 driver works through them ("Verbs
+# device not found" without), and Debian loads neither on its own.
+- name: Modules loaded at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/osvbng-dut.conf
+    mode: "0644"
+    content: |
+      vfio-pci
+      tun
+      vhost_net
+      mpls_router
+      mlx5_ib
+      ib_uverbs
+  notify: Load modules
+
+- name: IOMMU on the kernel command line
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/60-osvbng-dut.cfg
+    mode: "0644"
+    content: |
+      GRUB_CMDLINE_LINUX_DEFAULT="$GRUB_CMDLINE_LINUX_DEFAULT {{ iommu }}"
+  notify: [Update grub, Reboot]
+
+# The IOMMU is on before the roles after this one bind anything.
+- name: Kernel command line in effect
+  ansible.builtin.meta: flush_handlers

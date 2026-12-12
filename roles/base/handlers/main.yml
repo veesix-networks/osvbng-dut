@@ -1,0 +1,19 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+- name: Apply sysctl
+  ansible.builtin.command: sysctl -q --system
+  changed_when: true
+
+- name: Update grub
+  ansible.builtin.command: update-grub
+  changed_when: true
+
+- name: Reboot
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+
+- name: Load modules
+  ansible.builtin.command: modprobe -a vfio-pci tun vhost_net mpls_router mlx5_ib ib_uverbs
+  changed_when: true

@@ -1,0 +1,93 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Each cable in the inventory's links, checked by LLDP: the far end of
+# a port must be the node and the port (by MAC) the inventory says.
+# Needs the base role (lldpd, hostnames) and the ports on their kernel
+# drivers, so it is run before anything takes a port into DPDK.
+- name: What each port sees
+  hosts: nodes
+  gather_facts: false
+  tasks:
+    - name: Ports with a PCI address
+      ansible.builtin.set_fact:
+        cabled: "{{ cabled | default([]) + [item.1] }}"
+      loop: "{{ nics | subelements('ports') }}"
+      loop_control:
+        label: "{{ item.1.name }}"
+      when: item.1.pci
+
+    - name: Ports up
+      ansible.builtin.shell: |
+        set -eu
+        if=$(basename /sys/bus/pci/devices/{{ item.pci }}/net/*)
+        ip link set "$if" up
+      args:
+        executable: /bin/bash
+      loop: "{{ cabled | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+
+    # lldpd sends every 30 s.
+    - name: Wait for LLDP
+      ansible.builtin.pause:
+        seconds: 40
+
+    - name: Neighbours
+      ansible.builtin.shell: |
+        set -euo pipefail
+        if=$(basename /sys/bus/pci/devices/{{ item.pci }}/net/*)
+        kv=$(lldpctl -f keyvalue "$if" || true)
+        name=$(printf '%s\n' "$kv" | sed -n "s/^lldp\.$if\.chassis\.name=//p" | head -1)
+        pmac=$(printf '%s\n' "$kv" | sed -n "s/^lldp\.$if\.port\.mac=//p" | head -1)
+        mac=$(cat "/sys/class/net/$if/address")
+        printf '{"port":"%s","ifname":"%s","mac":"%s","peer":"%s","peer_mac":"%s"}\n' \
+          "{{ item.name }}" "$if" "$mac" "$name" "$pmac"
+      args:
+        executable: /bin/bash
+      loop: "{{ cabled | default([]) }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: seen
+      changed_when: false
+
+    - name: Neighbours by port
+      ansible.builtin.set_fact:
+        lldp_ports: "{{ seen.results | map(attribute='stdout') | map('from_json') | list }}"
+
+- name: Cables against the inventory
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Each end of each link
+      ansible.builtin.set_fact:
+        checked: >-
+          {{ checked | default([]) + [{
+               'link': item.name,
+               'a': a, 'b': b,
+               'ok': a != {} and b != {}
+                     and a.peer == item.b[0] and (a.peer_mac | lower) == (b.mac | lower)
+                     and b.peer == item.a[0] and (b.peer_mac | lower) == (a.mac | lower)}] }}
+      vars:
+        a: "{{ hostvars[item.a[0]].lldp_ports | default([]) | selectattr('port', 'equalto', item.a[1]) | first | default({}) }}"
+        b: "{{ hostvars[item.b[0]].lldp_ports | default([]) | selectattr('port', 'equalto', item.b[1]) | first | default({}) }}"
+      loop: "{{ hostvars[groups['nodes'][0]].links }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.link }}: {{ 'ok' if item.ok else 'WRONG or not seen' }}
+          a {{ item.a.ifname | default('?') }} sees {{ item.a.peer | default('nothing') }} {{ item.a.peer_mac | default('') }},
+          b {{ item.b.ifname | default('?') }} sees {{ item.b.peer | default('nothing') }} {{ item.b.peer_mac | default('') }}
+      loop: "{{ checked }}"
+      loop_control:
+        label: "{{ item.link }}"
+
+    - name: Every link as the inventory says
+      ansible.builtin.assert:
+        that: checked | rejectattr('ok') | list | length == 0
+        fail_msg: "links not as cabled: {{ checked | rejectattr('ok') | map(attribute='link') | join(', ') }}"

@@ -1,0 +1,42 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Runners are registered to one repository each, never to the
+# organisation (its default group admits public repositories). A
+# runner takes one job at a time, so a node carries one per repository
+# whose jobs it runs, and the PR gate's runner is its own beside the
+# lab's.
+
+# The suites drive containerlab, robot, tcpdump and qemu under sudo.
+- name: Runner user
+  ansible.builtin.user:
+    name: "{{ runner_user }}"
+    shell: /bin/bash
+    groups: [docker, libvirt, kvm]
+    append: true
+
+- name: Runner user may sudo
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ runner_user }}"
+    mode: "0440"
+    content: "{{ runner_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    validate: visudo -cf %s
+
+- name: Runner archive
+  ansible.builtin.get_url:
+    url: "https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-x64-{{ runner_version }}.tar.gz"
+    dest: "/var/cache/actions-runner-{{ runner_version }}.tar.gz"
+    checksum: "sha256:{{ runner_sha256 }}"
+    mode: "0644"
+
+- name: One runner per inventory entry
+  ansible.builtin.include_tasks:
+    file: one.yml
+    apply:
+      tags: [runner]
+  tags: [runner]
+  loop: "{{ runners | default([]) }}"
+  loop_control:
+    loop_var: runner
+    label: "{{ runner.repo }} {{ inventory_hostname }}-{{ runner.suffix }}"

@@ -1,0 +1,10 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# The versions osvbng's suites were written on; bump them there first.
+tools_clab_url: https://github.com/srl-labs/containerlab/releases/download
+tools_containerlab_version: "0.73.0"
+tools_containerlab_sha256: e72bd45a9f8d9761660f473f38154c7bb60caabf738a21d15cc60913fd6beee6
+tools_helm_version: "4.3.1"
+tools_helm_sha256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b

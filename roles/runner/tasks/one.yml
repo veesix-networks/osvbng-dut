@@ -1,0 +1,82 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+- name: Runner paths
+  ansible.builtin.set_fact:
+    runner_dir: "/home/{{ runner_user }}/actions-runner-{{ runner.repo }}-{{ runner.suffix }}"
+    runner_name: "{{ inventory_hostname }}-{{ runner.suffix }}"
+
+- name: Runner directory
+  ansible.builtin.file:
+    path: "{{ runner_dir }}"
+    state: directory
+    owner: "{{ runner_user }}"
+    group: "{{ runner_user }}"
+    mode: "0755"
+
+- name: Runner unpacked
+  ansible.builtin.unarchive:
+    src: "/var/cache/actions-runner-{{ runner_version }}.tar.gz"
+    dest: "{{ runner_dir }}"
+    remote_src: true
+    owner: "{{ runner_user }}"
+    group: "{{ runner_user }}"
+    creates: "{{ runner_dir }}/run.sh"
+
+- name: Registered already
+  ansible.builtin.stat:
+    path: "{{ runner_dir }}/.runner"
+  register: runner_registered
+
+# Asked of GitHub by the controller's gh at the moment it is used; it
+# is never written to disk or printed.
+- name: Registration token
+  ansible.builtin.command: >-
+    gh api -X POST repos/{{ github_owner }}/{{ runner.repo }}/actions/runners/registration-token -q .token
+  delegate_to: localhost
+  become: false
+  register: runner_token
+  changed_when: false
+  no_log: true
+  when: not runner_registered.stat.exists
+
+- name: Runner registered
+  ansible.builtin.command:
+    argv:
+      - "{{ runner_dir }}/config.sh"
+      - --unattended
+      - --replace
+      - --url
+      - "https://github.com/{{ github_owner }}/{{ runner.repo }}"
+      - --token
+      - "{{ runner_token.stdout }}"
+      - --name
+      - "{{ runner_name }}"
+      - --labels
+      - "{{ runner.labels | join(',') }}"
+      - --work
+      - _work
+    chdir: "{{ runner_dir }}"
+  become: true
+  become_user: "{{ runner_user }}"
+  no_log: true
+  changed_when: true
+  when: not runner_registered.stat.exists
+
+- name: Runner service installed
+  ansible.builtin.command:
+    cmd: "./svc.sh install {{ runner_user }}"
+    chdir: "{{ runner_dir }}"
+    creates: "{{ runner_dir }}/.service"
+
+- name: Runner service name
+  ansible.builtin.slurp:
+    src: "{{ runner_dir }}/.service"
+  register: runner_service_file
+
+- name: Runner service running
+  ansible.builtin.systemd_service:
+    name: "{{ runner_service_file.content | b64decode | trim }}"
+    state: started
+    enabled: true

@@ -1,0 +1,23 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# A DUT box is osvbng's qcow2 image under KVM with NIC ports passed
+# through (ADR 0107); osvbng's host-package suites boot Debian guests
+# with a cloud-init seed made by xorriso.
+- name: KVM and libvirt
+  ansible.builtin.apt:
+    name:
+      - qemu-system-x86
+      - qemu-utils
+      - libvirt-daemon-system
+      - virtinst
+      - ovmf
+      - xorriso
+    install_recommends: false
+
+- name: Libvirt running
+  ansible.builtin.systemd_service:
+    name: libvirtd
+    state: started
+    enabled: true

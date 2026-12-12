@@ -1,0 +1,25 @@
+#!/bin/sh
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Written by osvbng-dut's nic role from the inventory; edits are lost.
+# The kernel refuses a new nonzero count over another nonzero one, so
+# a port whose count differs goes through 0.
+set -eu
+
+vfs() {
+  dev=/sys/bus/pci/devices/$1
+  want=$2
+  [ -e "$dev/sriov_numvfs" ] || { echo "$1: no SR-IOV" >&2; return 1; }
+  have=$(cat "$dev/sriov_numvfs")
+  [ "$have" = "$want" ] && return 0
+  [ "$have" = 0 ] || echo 0 >"$dev/sriov_numvfs"
+  echo "$want" >"$dev/sriov_numvfs"
+}
+
+rc=0
+{% for port in nic_ports | default([]) %}
+vfs {{ port.pci }} {{ port.vfs }} || rc=1
+{% endfor %}
+exit $rc
