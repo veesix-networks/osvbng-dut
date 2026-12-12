@@ -1,0 +1,94 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# A port's far end is on the node at the other end of its cable, so a
+# suite drives that node too: it bridges the far port back to the
+# runner's node, and drops and raises its carrier. The runner's user
+# and the login user of each node get a key of their own, authorised
+# for the same user on the peer, and `ssh peer` reaches it. The keys
+# are made on the node and never leave it but for the public half.
+
+- name: Peers by cabling
+  ansible.builtin.set_fact:
+    peer_nodes: >-
+      {{ (links | selectattr('a.0', 'equalto', inventory_hostname) | map(attribute='b.0') | list
+          + links | selectattr('b.0', 'equalto', inventory_hostname) | map(attribute='a.0') | list)
+         | unique | list }}
+
+# `peer` is an alias for the one node at the far end of every cable;
+# a node cabled to two would need its suites to say which.
+- name: One peer
+  ansible.builtin.assert:
+    that: peer_nodes | length == 1
+    fail_msg: "{{ inventory_hostname }} is cabled to {{ peer_nodes | length }} nodes; `peer` needs exactly one"
+
+- name: Users that reach the peer
+  ansible.builtin.set_fact:
+    peer_users: "{{ [runner_user, ansible_facts['env'].SUDO_USER | default(ansible_facts['user_id'])] | unique | list }}"
+
+- name: SSH directory
+  ansible.builtin.file:
+    path: "~{{ item }}/.ssh"
+    state: directory
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0700"
+  loop: "{{ peer_users }}"
+
+- name: Key
+  ansible.builtin.command:
+    argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "{{ item }}@{{ inventory_hostname }}", -f, "/home/{{ item }}/.ssh/id_ed25519"]
+    creates: "/home/{{ item }}/.ssh/id_ed25519"
+  become: true
+  become_user: "{{ item }}"
+  loop: "{{ peer_users }}"
+
+- name: Public keys
+  ansible.builtin.slurp:
+    src: "/home/{{ item }}/.ssh/id_ed25519.pub"
+  loop: "{{ peer_users }}"
+  register: peer_pubkeys
+
+- name: Authorised on this node for the peer's same user
+  ansible.builtin.lineinfile:
+    path: "/home/{{ item.item }}/.ssh/authorized_keys"
+    line: "{{ item.content | b64decode | trim }}"
+    create: true
+    owner: "{{ item.item }}"
+    group: "{{ item.item }}"
+    mode: "0600"
+  loop: "{{ hostvars[peer_nodes[0]].peer_pubkeys.results }}"
+  loop_control:
+    label: "{{ item.item }}@{{ peer_nodes[0] }}"
+
+# The peer's host key from its own facts, so the first connection asks
+# nothing and trusts nothing it was not told.
+- name: Peer's host key
+  ansible.builtin.lineinfile:
+    path: "/home/{{ item }}/.ssh/known_hosts"
+    regexp: "^{{ peer_nodes[0] }},"
+    line: >-
+      {{ peer_nodes[0] }},{{ hostvars[peer_nodes[0]].ansible_facts['default_ipv4'].address }}
+      ssh-ed25519 {{ hostvars[peer_nodes[0]].ansible_facts['ssh_host_key_ed25519_public'] }}
+    create: true
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0644"
+  loop: "{{ peer_users }}"
+
+- name: SSH alias for the peer
+  ansible.builtin.blockinfile:
+    path: "/home/{{ item }}/.ssh/config"
+    marker: "# {mark} osvbng-dut peer"
+    block: |
+      Host peer {{ peer_nodes[0] }}
+        HostName {{ hostvars[peer_nodes[0]].ansible_facts['default_ipv4'].address }}
+        HostKeyAlias {{ peer_nodes[0] }}
+        User {{ item }}
+        BatchMode yes
+    create: true
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0600"
+  loop: "{{ peer_users }}"

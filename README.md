@@ -87,6 +87,13 @@ into one LVM volume at `/srv` for Docker, libvirt images and the
 runners' work. The disk holding `/` is refused. A stripe is lost with
 any one disk; nothing on it is kept.
 
+A port's far end is on another node, so a suite drives that node
+too. Each node's runner user and login user get an SSH key made on
+the node, authorised for the same user on the node at the other end
+of its `links`, which `ssh peer` reaches. Only the public half leaves
+the node. A node cabled to more than one other node is refused, since
+`peer` would not say which.
+
 ## Limitations
 
 - Debian 13 on x86-64 with an Intel IOMMU is what has been run. The
