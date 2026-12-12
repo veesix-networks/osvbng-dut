@@ -1,0 +1,12 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# 2 MiB pages at boot: VPP in the suites' containers and the DUT
+# guests' memory both come from here.
+hugepages_2m: 4096
+
+# The kernel arguments for the IOMMU; amd_iommu=on on an AMD host.
+iommu: intel_iommu=on iommu=pt
+
+github_owner: veesix-networks

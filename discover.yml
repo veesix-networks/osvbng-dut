@@ -1,0 +1,37 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Every Ethernet port of a node as the kernel sees it, for filling in
+# the inventory's PCI addresses. Read only; runs on a bare install.
+- name: Discover NICs
+  hosts: nodes
+  gather_facts: false
+  tasks:
+    - name: Ports
+      ansible.builtin.shell: |
+        set -euo pipefail
+        printf '%-14s %-12s %-10s %-5s %-6s %-8s %s\n' PCI IFNAME DRIVER NUMA MAXVFS SPEED MAC
+        for dev in /sys/class/net/*/device; do
+          ifname=$(basename "$(dirname "$dev")")
+          pci=$(basename "$(readlink -f "$dev")")
+          # The device of a virtio port is virtioN beneath the PCI device.
+          case "$pci" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f]:*) ;; *) pci=$(basename "$(dirname "$(readlink -f "$dev")")") ;; esac
+          case "$pci" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f]:*) ;; *) continue ;; esac
+          driver=$(basename "$(readlink -f "$dev/driver")")
+          numa=$(cat "$dev/numa_node" 2>/dev/null || echo -)
+          maxvfs=$(cat "$dev/sriov_totalvfs" 2>/dev/null || echo -)
+          speed=$(cat "/sys/class/net/$ifname/speed" 2>/dev/null || echo -)
+          mac=$(cat "/sys/class/net/$ifname/address")
+          printf '%-14s %-12s %-10s %-5s %-6s %-8s %s\n' "$pci" "$ifname" "$driver" "$numa" "$maxvfs" "$speed" "$mac"
+        done
+        echo
+        lspci -nn 2>/dev/null | grep -i ethernet || true
+      args:
+        executable: /bin/bash
+      register: ports
+      changed_when: false
+
+    - name: Show
+      ansible.builtin.debug:
+        msg: "{{ ports.stdout_lines }}"

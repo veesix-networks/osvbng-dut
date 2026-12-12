@@ -1,0 +1,76 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# rdma-core and ibverbs-providers: DPDK's mlx5 driver opens the device
+# through libibverbs. mstflint carries mstconfig, which sets a
+# ConnectX card's firmware options.
+- name: NIC packages
+  ansible.builtin.apt:
+    name: [rdma-core, ibverbs-providers, mstflint]
+
+- name: Ports with a PCI address
+  ansible.builtin.set_fact:
+    nic_ports: "{{ nic_ports | default([]) + [item.1 | combine({'driver': item.0.driver})] }}"
+  loop: "{{ nics | subelements('ports') }}"
+  loop_control:
+    label: "{{ item.1.name }}"
+  when: item.1.pci
+
+# A ConnectX card makes no virtual function until its firmware allows
+# them, and the firmware reads the setting only at boot.
+- name: ConnectX firmware SR-IOV setting
+  ansible.builtin.command: "mstconfig -d {{ item.pci }} query SRIOV_EN NUM_OF_VFS"
+  register: nic_mlx_fw
+  changed_when: false
+  loop: "{{ nic_ports | default([]) | selectattr('driver', 'equalto', 'mlx5_core') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: ConnectX firmware allows the virtual functions
+  ansible.builtin.command: "mstconfig -y -d {{ item.item.pci }} set SRIOV_EN=1 NUM_OF_VFS={{ item.item.vfs }}"
+  when: >-
+    item.stdout is not search('SRIOV_EN\s+True')
+    or (item.stdout | regex_search('NUM_OF_VFS\s+(\d+)', '\1') | first | int) < (item.item.vfs | int)
+  register: nic_mlx_set
+  changed_when: true
+  loop: "{{ nic_mlx_fw.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Reboot for the firmware setting
+  ansible.builtin.reboot:
+    reboot_timeout: 900
+  when: nic_mlx_set.results | default([]) | selectattr('changed') | list | length > 0
+
+- name: Virtual function script
+  ansible.builtin.template:
+    src: osvbng-dut-vfs.j2
+    dest: /usr/local/sbin/osvbng-dut-vfs
+    mode: "0755"
+  notify: Make the virtual functions
+
+- name: Virtual functions at every boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/osvbng-dut-vfs.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=SR-IOV virtual functions of the osvbng test ports
+      After=systemd-modules-load.service systemd-udev-settle.service
+      Before=libvirtd.service docker.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=true
+      ExecStart=/usr/local/sbin/osvbng-dut-vfs
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Make the virtual functions
+
+- name: Virtual function unit enabled
+  ansible.builtin.systemd_service:
+    name: osvbng-dut-vfs
+    enabled: true
+    daemon_reload: true
