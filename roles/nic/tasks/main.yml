@@ -9,13 +9,28 @@
   ansible.builtin.apt:
     name: [rdma-core, ibverbs-providers, mstflint]
 
+# ixgbe refuses an optic that is not Intel coded ("unsupported SFP+
+# module type") and makes no interface for its port. A card whose
+# inventory entry says allow_unsupported_sfp is let take it; the
+# setting is the driver's, so it covers every ixgbe port of the node.
+- name: Ixgbe takes optics that are not Intel coded
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/osvbng-dut-ixgbe.conf
+    mode: "0644"
+    content: "options ixgbe allow_unsupported_sfp=1\n"
+  when: >-
+    nics | selectattr('driver', 'equalto', 'ixgbe')
+    | selectattr('allow_unsupported_sfp', 'defined')
+    | selectattr('allow_unsupported_sfp') | list | length > 0
+  notify: [Reload ixgbe, Make the virtual functions]
+
 - name: Ports with a PCI address
   ansible.builtin.set_fact:
     nic_ports: "{{ nic_ports | default([]) + [item.1 | combine({'driver': item.0.driver})] }}"
   loop: "{{ nics | subelements('ports') }}"
   loop_control:
     label: "{{ item.1.name }}"
-  when: item.1.pci
+  when: item.1.pci is not none
 
 # A ConnectX card makes no virtual function until its firmware allows
 # them, and the firmware reads the setting only at boot.
@@ -30,8 +45,8 @@
 - name: ConnectX firmware allows the virtual functions
   ansible.builtin.command: "mstconfig -y -d {{ item.item.pci }} set SRIOV_EN=1 NUM_OF_VFS={{ item.item.vfs }}"
   when: >-
-    item.stdout is not search('SRIOV_EN\s+True')
-    or (item.stdout | regex_search('NUM_OF_VFS\s+(\d+)', '\1') | first | int) < (item.item.vfs | int)
+    item.stdout is not search('SRIOV_EN\\s+True')
+    or (item.stdout | regex_findall('NUM_OF_VFS\\s+(\\d+)') | first | default(0) | int) < (item.item.vfs | int)
   register: nic_mlx_set
   changed_when: true
   loop: "{{ nic_mlx_fw.results }}"

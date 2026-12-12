@@ -6,6 +6,7 @@
   hosts: nodes
   roles:
     - {role: base, tags: [base]}
+    - {role: storage, tags: [storage]}
     - {role: docker, tags: [docker]}
     - {role: tools, tags: [tools]}
     - {role: kvm, tags: [kvm]}

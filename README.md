@@ -21,6 +21,32 @@ Software cannot do these:
 
 Everything after that is a playbook run from the controller.
 
+On an install with nothing ticked at software selection (no SSH
+server, no sudo, no ifupdown), step 3 on the console as root is:
+
+```
+cat > /etc/systemd/network/10-mgmt.network <<'EOF'
+[Match]
+Name=eno5
+
+[Network]
+Address=192.0.2.10/24
+Gateway=192.0.2.1
+DNS=192.0.2.1
+EOF
+systemctl enable --now systemd-networkd
+echo "deb http://deb.debian.org/debian trixie main" > /etc/apt/sources.list
+apt update
+apt install -y openssh-server sudo
+/usr/sbin/usermod -aG sudo osvbng
+echo "osvbng ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/osvbng
+```
+
+with the port that `networkctl` shows as `degraded` in place of
+`eno5`, then `ssh-copy-id` from the controller. `enable`, not only
+`restart`: the playbook reboots the node once, and a networkd started
+but not enabled comes back with no address.
+
 ## Running it
 
 ```
@@ -56,11 +82,26 @@ are labelled by the NICs a node carries (`nic-x520`, `nic-cx5`,
 A port whose PCI address is not known yet is left `null` and skipped;
 `make discover` prints the addresses once the card is in.
 
+`data_disks`, by `/dev/disk/by-id` name, are wiped once and striped
+into one LVM volume at `/srv` for Docker, libvirt images and the
+runners' work. The disk holding `/` is refused. A stripe is lost with
+any one disk; nothing on it is kept.
+
 ## Limitations
 
 - Debian 13 on x86-64 with an Intel IOMMU is what has been run. The
   `iommu` variable takes `amd_iommu=on` for AMD hosts, untested.
 - A ConnectX card's SR-IOV setting lives in its firmware; changing it
-  needs a reboot, which the play does.
+  needs a reboot, which the play does. A retail X710 in an HPE server
+  also needs Virtualization Mode set to SR-IOV in the card's own page
+  of System Utilities, which no software here can reach.
+- The lab's disks are consumer SATA SSDs without power-loss
+  protection. Measured with fio on osvbng-dut-2 (4 KiB writes, fsync
+  each, 2026-12-12): `/srv` p50 0.98 ms, p99 2.8 ms, p99.9 6.3 ms;
+  the system disk p50 1.2 ms. A datacenter SSD does this in tens of
+  microseconds. Functional suites do not notice; a setup-rate figure
+  from these nodes may be the disk's. If a scale run shows the CP's
+  journal waiting on fsync, each node gets one datacenter SSD with
+  power-loss protection for the DUT guest's disk.
 - The runners are registered to repositories, never to an
   organisation.

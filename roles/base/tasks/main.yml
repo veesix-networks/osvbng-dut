@@ -7,6 +7,15 @@
     that: ansible_distribution == "Debian" and ansible_distribution_major_version == "13"
     fail_msg: "Debian 13 only, found {{ ansible_distribution }} {{ ansible_distribution_version }}"
 
+# A minimal install without ifupdown has its management address in a
+# systemd-networkd file; started by hand but not enabled, the node
+# comes back from this role's reboot with no address.
+- name: Management network at every boot
+  ansible.builtin.systemd_service:
+    name: systemd-networkd
+    enabled: true
+    state: started
+
 # The inventory's name is the node's name, so what a neighbour reports
 # by LLDP can be checked against the inventory's links.
 - name: Hostname
@@ -33,6 +42,7 @@
       - ethtool
       - pciutils
       - numactl
+      - fio
       - gh
     update_cache: true
     cache_valid_time: 3600

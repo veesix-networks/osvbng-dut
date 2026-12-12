@@ -4,7 +4,7 @@
 
 - name: Runner paths
   ansible.builtin.set_fact:
-    runner_dir: "/home/{{ runner_user }}/actions-runner-{{ runner.repo }}-{{ runner.suffix }}"
+    runner_dir: "/srv/runner/{{ runner.repo }}-{{ runner.suffix }}"
     runner_name: "{{ inventory_hostname }}-{{ runner.suffix }}"
 
 - name: Runner directory

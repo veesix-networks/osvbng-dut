@@ -16,7 +16,7 @@
       loop: "{{ nics | subelements('ports') }}"
       loop_control:
         label: "{{ item.1.name }}"
-      when: item.1.pci
+      when: item.1.pci is not none
 
     - name: Ports up
       ansible.builtin.shell: |
@@ -73,7 +73,9 @@
       vars:
         a: "{{ hostvars[item.a[0]].lldp_ports | default([]) | selectattr('port', 'equalto', item.a[1]) | first | default({}) }}"
         b: "{{ hostvars[item.b[0]].lldp_ports | default([]) | selectattr('port', 'equalto', item.b[1]) | first | default({}) }}"
-      loop: "{{ hostvars[groups['nodes'][0]].links }}"
+      # A link the inventory marks cabled: false is planned, not checked.
+      loop: "{{ hostvars[groups['nodes'][0]].links | rejectattr('cabled', 'defined') | list
+                + hostvars[groups['nodes'][0]].links | selectattr('cabled', 'defined') | selectattr('cabled') | list }}"
       loop_control:
         label: "{{ item.name }}"
 

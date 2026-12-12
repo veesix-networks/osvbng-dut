@@ -18,8 +18,21 @@ vfs() {
   echo "$want" >"$dev/sriov_numvfs"
 }
 
+# An X710's firmware runs its own LLDP agent and takes every LLDP frame
+# before the kernel sees it, so lldpd (and the cabling check) sees no
+# neighbour on that port. The agent is the driver's private flag.
+fw_lldp_off() {
+  for ifname in /sys/bus/pci/devices/$1/net/*; do
+    [ -e "$ifname" ] || continue
+    ethtool --set-priv-flags "$(basename "$ifname")" disable-fw-lldp on
+  done
+}
+
 rc=0
 {% for port in nic_ports | default([]) %}
+{% if port.driver == 'i40e' %}
+fw_lldp_off {{ port.pci }} || rc=1
+{% endif %}
 vfs {{ port.pci }} {{ port.vfs }} || rc=1
 {% endfor %}
 exit $rc

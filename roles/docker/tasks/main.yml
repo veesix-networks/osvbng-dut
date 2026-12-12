@@ -2,6 +2,23 @@
 # Licensed under the GNU Affero General Public License v3.0 or later.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+# Images, containers and the VPP build volumes are large and
+# rebuildable: they live on /srv (the storage role), written before
+# Docker first starts so nothing lands on the system disk.
+- name: Docker configuration directory
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: Docker data on /srv
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {"data-root": "/srv/docker"}
+  notify: Restart docker
+
 - name: Docker's repository
   ansible.builtin.deb822_repository:
     name: docker
