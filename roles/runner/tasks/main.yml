@@ -8,6 +8,13 @@
 # whose jobs it runs, and the PR gate's runner is its own beside the
 # lab's.
 
+# The runner is a .NET program: without ICU, Kerberos and OpenSSL its
+# config.sh stops at "Libicu's dependencies is missing". Debian 13's
+# names; the base role refuses any other release.
+- name: Runner's runtime libraries
+  ansible.builtin.apt:
+    name: [libicu76, libkrb5-3, libssl3t64, zlib1g]
+
 # The suites drive containerlab, robot, tcpdump and qemu under sudo.
 - name: Runner user
   ansible.builtin.user:

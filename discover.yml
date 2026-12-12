@@ -6,6 +6,7 @@
 # the inventory's PCI addresses. Read only; runs on a bare install.
 - name: Discover NICs
   hosts: nodes
+  become: true
   gather_facts: false
   tasks:
     - name: Ports

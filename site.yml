@@ -4,6 +4,9 @@
 
 - name: Test nodes
   hosts: nodes
+  # A keyword, not an inventory variable: a variable would override the
+  # become: false of the tasks that run gh on the controller.
+  become: true
   roles:
     - {role: base, tags: [base]}
     - {role: storage, tags: [storage]}
