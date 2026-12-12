@@ -15,3 +15,4 @@
     - {role: kvm, tags: [kvm]}
     - {role: nic, tags: [nic]}
     - {role: runner, tags: [runner]}
+    - {role: peer, tags: [peer]}
