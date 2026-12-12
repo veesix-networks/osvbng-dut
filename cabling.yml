@@ -8,6 +8,7 @@
 # drivers, so it is run before anything takes a port into DPDK.
 - name: What each port sees
   hosts: nodes
+  become: true
   gather_facts: false
   tasks:
     - name: Ports with a PCI address
