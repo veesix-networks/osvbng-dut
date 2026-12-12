@@ -2,6 +2,12 @@
 # Licensed under the GNU Affero General Public License v3.0 or later.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
+# No management port is an ixgbe one in this lab; a node whose
+# management is on an X520 would lose its session here.
+- name: Reload ixgbe
+  ansible.builtin.shell: modprobe -r ixgbe && modprobe ixgbe
+  changed_when: true
+
 - name: Make the virtual functions
   ansible.builtin.systemd_service:
     name: osvbng-dut-vfs

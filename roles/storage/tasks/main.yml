@@ -1,0 +1,141 @@
+# Copyright 2026 The osvbng Authors
+# Licensed under the GNU Affero General Public License v3.0 or later.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Every disk the inventory lists in data_disks is joined into one
+# striped LVM volume mounted at /srv, which holds what is big and
+# rebuildable: Docker, libvirt images, the runners' work. A stripe is
+# lost with any one disk, and that is accepted: nothing on it is kept.
+# The operating system's disk is never listed and never touched.
+
+- name: Disks listed
+  ansible.builtin.assert:
+    that: data_disks | default([]) | length > 0
+    fail_msg: "no data_disks for {{ inventory_hostname }}"
+
+- name: LVM and the filesystem tools
+  ansible.builtin.apt:
+    name: [lvm2, e2fsprogs, util-linux]
+
+- name: Disk holding the root filesystem
+  ansible.builtin.shell: |
+    set -euo pipefail
+    lsblk -no PKNAME "$(findmnt -no SOURCE /)"
+  args:
+    executable: /bin/bash
+  register: storage_root_disk
+  changed_when: false
+
+- name: The listed disks resolved
+  ansible.builtin.command: "readlink -f /dev/disk/by-id/{{ item }}"
+  loop: "{{ data_disks }}"
+  register: storage_disks
+  changed_when: false
+
+- name: No listed disk is the root disk
+  ansible.builtin.assert:
+    that: (item.stdout | basename) != storage_root_disk.stdout
+    fail_msg: "{{ item.item }} holds / and is never wiped"
+  loop: "{{ storage_disks.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Volume group present already
+  ansible.builtin.command: vgs data
+  register: storage_vg
+  changed_when: false
+  failed_when: false
+
+# Only a node without the volume group is wiped: a second run leaves
+# /srv as it is. What was on the disks before (LVM of another use, ZFS,
+# partitions) is removed first, so the new physical volumes start clean.
+- name: Wipe and build
+  when: storage_vg.rc != 0
+  block:
+    - name: Other volume groups on the listed disks removed
+      ansible.builtin.shell: |
+        set -euo pipefail
+        for vg in $(pvs --noheadings -o vg_name {{ storage_disks.results | map(attribute='stdout') | join(' ') }} 2>/dev/null | sort -u); do
+          vgchange -an "$vg"
+          vgremove -ff -y "$vg"
+        done
+        for pv in {{ storage_disks.results | map(attribute='stdout') | join(' ') }}; do
+          pvremove -ff -y "$pv" 2>/dev/null || true
+        done
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Signatures wiped, partitions first
+      ansible.builtin.shell: |
+        set -euo pipefail
+        for d in {{ storage_disks.results | map(attribute='stdout') | join(' ') }}; do
+          for p in $(lsblk -nro NAME,TYPE "$d" | awk '$2=="part" {print "/dev/"$1}'); do
+            wipefs -a "$p"
+          done
+          wipefs -a "$d"
+        done
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Physical volumes
+      ansible.builtin.command:
+        argv: "{{ ['pvcreate', '-y'] + storage_disks.results | map(attribute='stdout') | list }}"
+      changed_when: true
+
+    - name: Volume group
+      ansible.builtin.command:
+        argv: "{{ ['vgcreate', 'data'] + storage_disks.results | map(attribute='stdout') | list }}"
+      changed_when: true
+
+    - name: Striped volume across every disk
+      ansible.builtin.command: "lvcreate -y -n srv -i {{ data_disks | length }} -I 64k -l 100%FREE data"
+      changed_when: true
+
+    - name: Filesystem
+      ansible.builtin.command: mkfs.ext4 -q -L srv /dev/data/srv
+      changed_when: true
+
+- name: Mount point
+  ansible.builtin.file:
+    path: /srv
+    state: directory
+    mode: "0755"
+
+- name: Mounted at /srv at every boot
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^LABEL=srv\s'
+    line: "LABEL=srv /srv ext4 defaults,noatime 0 2"
+
+- name: Mounted now
+  ansible.builtin.shell: findmnt /srv >/dev/null || { mount /srv && echo mounted; }
+  register: storage_mount
+  changed_when: "'mounted' in storage_mount.stdout"
+
+- name: Directories on /srv
+  ansible.builtin.file:
+    path: "/srv/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: [docker, libvirt-images, runner]
+
+# libvirt keeps its images under /var/lib/libvirt/images: that
+# directory is a bind of /srv's, made before libvirt is installed.
+- name: Libvirt image directory
+  ansible.builtin.file:
+    path: /var/lib/libvirt/images
+    state: directory
+    mode: "0711"
+
+- name: Libvirt images on /srv at every boot
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^/srv/libvirt-images\s'
+    line: "/srv/libvirt-images /var/lib/libvirt/images none bind,x-systemd.requires-mounts-for=/srv 0 0"
+
+- name: Libvirt images bound now
+  ansible.builtin.shell: findmnt /var/lib/libvirt/images >/dev/null || { mount /var/lib/libvirt/images && echo mounted; }
+  register: storage_bind
+  changed_when: "'mounted' in storage_bind.stdout"
