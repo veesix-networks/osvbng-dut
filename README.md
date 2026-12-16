@@ -112,3 +112,10 @@ the node. A node cabled to more than one other node is refused, since
   power-loss protection for the DUT guest's disk.
 - The runners are registered to repositories, never to an
   organisation.
+- A runner with the label `vbng-ci` is the PR gate's and runs under
+  `ghgate`, a user with no sudo and no group: once a maintainer
+  approves its run, a pull request from a fork is a stranger's code on
+  the node. The lab's runners, which need sudo and docker, are
+  `ghrunner`'s. A job that holds a write token or a secret and needs
+  no lab names `vbng-trusted`, a runner of `ghrunner`'s that no pull
+  request's code runs on.

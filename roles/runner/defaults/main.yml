@@ -5,3 +5,7 @@
 runner_version: "2.338.2"
 runner_sha256: baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 runner_user: ghrunner
+# The PR gate's runners (label vbng-ci) run under a user of their own
+# with no sudo and no group: an approved pull request from a fork is a
+# stranger's Makefile and tests run on this node.
+runner_gate_user: ghgate

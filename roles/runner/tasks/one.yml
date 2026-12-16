@@ -6,13 +6,40 @@
   ansible.builtin.set_fact:
     runner_dir: "/srv/runner/{{ runner.repo }}-{{ runner.suffix }}"
     runner_name: "{{ inventory_hostname }}-{{ runner.suffix }}"
+    # A runner that carries the PR gate's label is the gate user's.
+    runner_owner: "{{ runner_gate_user if 'vbng-ci' in runner.labels else runner_user }}"
+
+# A runner installed under another user (the gate's runners were the
+# lab user's once) is stopped and its service removed, so the steps
+# below give its directory and its service to the right one. Its
+# registration is kept.
+- name: Runner service file, if any
+  ansible.builtin.stat:
+    path: "{{ runner_dir }}/.service"
+  register: runner_service_stat
+
+- name: Runner's present user
+  ansible.builtin.command: "stat -c %U {{ runner_dir }}/.runner"
+  register: runner_present_user
+  changed_when: false
+  failed_when: false
+
+- name: Runner service of another user removed, its files handed over
+  ansible.builtin.shell:
+    cmd: ./svc.sh stop; ./svc.sh uninstall; chown -R {{ runner_owner }}:{{ runner_owner }} .
+    chdir: "{{ runner_dir }}"
+  changed_when: true
+  when:
+    - runner_service_stat.stat.exists
+    - runner_present_user.rc == 0
+    - runner_present_user.stdout != runner_owner
 
 - name: Runner directory
   ansible.builtin.file:
     path: "{{ runner_dir }}"
     state: directory
-    owner: "{{ runner_user }}"
-    group: "{{ runner_user }}"
+    owner: "{{ runner_owner }}"
+    group: "{{ runner_owner }}"
     mode: "0755"
 
 - name: Runner unpacked
@@ -20,8 +47,8 @@
     src: "/var/cache/actions-runner-{{ runner_version }}.tar.gz"
     dest: "{{ runner_dir }}"
     remote_src: true
-    owner: "{{ runner_user }}"
-    group: "{{ runner_user }}"
+    owner: "{{ runner_owner }}"
+    group: "{{ runner_owner }}"
     creates: "{{ runner_dir }}/run.sh"
 
 - name: Registered already
@@ -59,14 +86,26 @@
       - _work
     chdir: "{{ runner_dir }}"
   become: true
-  become_user: "{{ runner_user }}"
+  become_user: "{{ runner_owner }}"
   no_log: true
   changed_when: true
   when: not runner_registered.stat.exists
 
+# config.sh leaves the runner's identity readable by every user of
+# the node: its credentials and the RSA key they are signed with. With
+# them another user answers GitHub as this runner and is handed its
+# jobs, a release's secrets among them.
+- name: Runner's credentials are its user's alone
+  ansible.builtin.file:
+    path: "{{ runner_dir }}/{{ item }}"
+    owner: "{{ runner_owner }}"
+    group: "{{ runner_owner }}"
+    mode: "0600"
+  loop: [.credentials, .credentials_rsaparams]
+
 - name: Runner service installed
   ansible.builtin.command:
-    cmd: "./svc.sh install {{ runner_user }}"
+    cmd: "./svc.sh install {{ runner_owner }}"
     chdir: "{{ runner_dir }}"
     creates: "{{ runner_dir }}/.service"
 
