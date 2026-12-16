@@ -30,7 +30,9 @@
 # unit fails on it. Asked of the image itself, so a node whose option
 # file was written before this task existed is put right too.
 - name: Whether the boot image holds the ixgbe option
-  ansible.builtin.shell: lsinitramfs /boot/initrd.img-$(uname -r) | grep -q osvbng-dut-ixgbe.conf
+  ansible.builtin.shell:
+    cmd: set -o pipefail && lsinitramfs /boot/initrd.img-$(uname -r) | grep -c osvbng-dut-ixgbe.conf
+    executable: /bin/bash
   register: nic_ixgbe_in_image
   changed_when: false
   failed_when: false
