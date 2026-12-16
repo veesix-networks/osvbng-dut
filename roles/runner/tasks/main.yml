@@ -30,6 +30,34 @@
     content: "{{ runner_user }} ALL=(ALL) NOPASSWD:ALL\n"
     validate: visudo -cf %s
 
+# The PR gate runs what a pull request brings, a fork's included once
+# a maintainer approved the run: its Makefile, its scripts, its tests.
+# That is never the user that may sudo and drive docker. The gate's
+# user has no group and no sudo, and the lab user's home and runner
+# home is closed to it and its runner directories are not the gate's
+# to write, so nothing a pull request leaves behind reaches a lab or a
+# release job on the same node.
+- name: Gate user
+  ansible.builtin.user:
+    name: "{{ runner_gate_user }}"
+    shell: /bin/bash
+    groups: []
+    append: false
+
+- name: Gate user may not sudo
+  ansible.builtin.file:
+    path: "/etc/sudoers.d/{{ runner_gate_user }}"
+    state: absent
+
+- name: Each runner user's home is its own
+  ansible.builtin.file:
+    path: "/home/{{ item }}"
+    state: directory
+    owner: "{{ item }}"
+    group: "{{ item }}"
+    mode: "0700"
+  loop: ["{{ runner_user }}", "{{ runner_gate_user }}"]
+
 - name: Runner archive
   ansible.builtin.get_url:
     url: "https://github.com/actions/runner/releases/download/v{{ runner_version }}/actions-runner-linux-x64-{{ runner_version }}.tar.gz"
