@@ -24,6 +24,28 @@
     | selectattr('allow_unsupported_sfp') | list | length > 0
   notify: [Reload ixgbe, Make the virtual functions]
 
+# The driver is in the boot image, and an option the image does not
+# hold is not applied when the image loads it: the port with the optic
+# then has no interface after every reboot, and the virtual functions'
+# unit fails on it. Asked of the image itself, so a node whose option
+# file was written before this task existed is put right too.
+- name: Whether the boot image holds the ixgbe option
+  ansible.builtin.shell:
+    cmd: set -o pipefail && lsinitramfs /boot/initrd.img-$(uname -r) | grep -c osvbng-dut-ixgbe.conf
+    executable: /bin/bash
+  register: nic_ixgbe_in_image
+  changed_when: false
+  failed_when: false
+  when: >-
+    nics | selectattr('driver', 'equalto', 'ixgbe')
+    | selectattr('allow_unsupported_sfp', 'defined')
+    | selectattr('allow_unsupported_sfp') | list | length > 0
+
+- name: The boot image holds the ixgbe option
+  ansible.builtin.command: update-initramfs -u
+  changed_when: true
+  when: nic_ixgbe_in_image.rc is defined and nic_ixgbe_in_image.rc != 0
+
 - name: Ports with a PCI address
   ansible.builtin.set_fact:
     nic_ports: "{{ nic_ports | default([]) + [item.1 | combine({'driver': item.0.driver})] }}"
