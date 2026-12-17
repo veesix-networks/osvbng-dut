@@ -82,10 +82,11 @@ are labelled by the NICs a node carries (`nic-x520`, `nic-cx5`,
 A port whose PCI address is not known yet is left `null` and skipped;
 `make discover` prints the addresses once the card is in.
 
-`data_disks`, by `/dev/disk/by-id` name, are wiped once and striped
-into one LVM volume at `/srv` for Docker, libvirt images and the
-runners' work. The disk holding `/` is refused. A stripe is lost with
-any one disk; nothing on it is kept.
+`/srv` holds Docker, libvirt images and the runners' work. Without
+`data_disks` it is a directory on the system disk, as on the lab's
+nodes. `data_disks`, by `/dev/disk/by-id` name, are wiped once and
+striped into one LVM volume at `/srv` instead. The disk holding `/` is
+refused. A stripe is lost with any one disk; nothing on it is kept.
 
 A port's far end is on another node, so a suite drives that node
 too. Each node's runner user and login user get an SSH key made on
@@ -102,14 +103,15 @@ the node. A node cabled to more than one other node is refused, since
   needs a reboot, which the play does. A retail X710 in an HPE server
   also needs Virtualization Mode set to SR-IOV in the card's own page
   of System Utilities, which no software here can reach.
-- The lab's disks are consumer SATA SSDs without power-loss
-  protection. Measured with fio on osvbng-dut-2 (4 KiB writes, fsync
-  each, 2026-12-12): `/srv` p50 0.98 ms, p99 2.8 ms, p99.9 6.3 ms;
-  the system disk p50 1.2 ms. A datacenter SSD does this in tens of
-  microseconds. Functional suites do not notice; a setup-rate figure
-  from these nodes may be the disk's. If a scale run shows the CP's
-  journal waiting on fsync, each node gets one datacenter SSD with
-  power-loss protection for the DUT guest's disk.
+- Each lab node runs from one consumer 960 GB SATA SSD (Kingston
+  A400) without DRAM or power-loss protection. Measured with fio on
+  osvbng-dut-1, 2026-12-17: about 1.5 GB of a long write lands at
+  290 MB/s, after which writes run at 4 to 30 MB/s until the drive
+  has been idle; 4 KiB synced writes about 300 a second. Reads are
+  490 MB/s. Functional suites do not notice; a setup-rate figure from
+  these nodes may be the disk's, and a datacenter SSD with power-loss
+  protection is the fix if a scale run shows the CP's journal waiting
+  on fsync.
 - The runners are registered to repositories, never to an
   organisation.
 - A runner with the label `vbng-ci` is the PR gate's and runs under
